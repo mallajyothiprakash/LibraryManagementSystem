@@ -2,16 +2,11 @@ pipeline {
 
     agent any
 
-    environment {
-        PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    }
-
     stages {
 
         stage('Checkout') {
             steps {
-                git branch: 'main',
-                    url: 'https://github.com/rohitsalapu00/LibraryManagementSystem.git'
+                checkout scm
             }
         }
 

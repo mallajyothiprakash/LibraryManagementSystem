@@ -24,7 +24,7 @@ Browser → React / Nginx → Spring Boot REST API → Service → JPA Repositor
 - Duplicate title + author protection
 - Jakarta validation for title and author
 - Centralized exception handling
-- Live dashboard metrics, circulation activity, and collection health
+- Live dashboard totals and collection health; the seven-day chart currently uses illustrative values
 - Responsive React UI with loading states, notifications, and accessible forms
 - MySQL persistence with Spring Data JPA/Hibernate
 - Dockerized backend and Nginx frontend
@@ -81,10 +81,10 @@ LibraryManagementSystem/
 │   │   ├── config/WebConfig.java
 │   │   ├── controller/{Book,Member,Loan,Dashboard}Controller.java
 │   │   ├── entity/{Book,Member,Loan}.java
-│   │   ├── exception/BookNotFoundException.java
-│   │   ├── exception/GlobalExceptionHandler.java
-│   │   ├── repository/BookRepository.java
-│   │   ├── service/BookService.java
+│   │   ├── dto/
+│   │   ├── exception/
+│   │   ├── repository/{Book,Member,Loan}Repository.java
+│   │   ├── service/{Book,Circulation,Member}Service.java
 │   │   └── LibraryManagementSystemApplication.java
 │   ├── main/resources/db/migration/
 │   ├── main/resources/application.properties
@@ -102,6 +102,9 @@ LibraryManagementSystem/
 | Component | Responsibility |
 |---|---|
 | `BookController` | HTTP/REST endpoints under `/api/books` |
+| `MemberController` | Member search and registration under `/api/members` |
+| `LoanController` | Checkout, active loans, and return history under `/api/loans` |
+| `DashboardController` | Summary counts under `/api/dashboard/summary` |
 | `BookService` | Catalog business rules and book DTO mapping |
 | `CirculationService` | Transactional checkout and return workflows |
 | `BookRepository` | Search, pagination, locking, and catalog access |
@@ -224,7 +227,7 @@ spring.datasource.url=jdbc:mysql://localhost:3306/librarydb
 spring.datasource.username=${DB_USERNAME}
 spring.datasource.password=${DB_PASSWORD}
 spring.jpa.hibernate.ddl-auto=validate
-spring.jpa.show-sql=true
+spring.jpa.show-sql=false
 spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect
 ```
 
@@ -249,8 +252,15 @@ http://localhost:8081/api/books
 | `POST` | `/api/books` | Add a book |
 | `PUT` | `/api/books/{id}` | Update a book |
 | `DELETE` | `/api/books/{id}` | Delete a book |
-| `PUT` | `/api/books/issue/{id}?borrowerName={name}` | Issue a book |
-| `PUT` | `/api/books/return/{id}` | Return a book |
+| `GET` | `/api/members?search={text}` | Search and paginate members |
+| `GET` | `/api/members/{id}` | Get one member |
+| `POST` | `/api/members` | Register a member |
+| `GET` | `/api/loans?activeOnly=true` | List active loans; omit or set false for history |
+| `POST` | `/api/loans` | Check out a book to a member |
+| `PUT` | `/api/loans/{id}/return` | Return a loan |
+| `GET` | `/api/dashboard/summary` | Get dashboard totals |
+| `PUT` | `/api/books/issue/{id}?borrowerName={name}` | Compatibility checkout route; records a member and loan |
+| `PUT` | `/api/books/return/{id}` | Compatibility return route |
 
 The list endpoint returns a Spring `Page` with `content`, `totalElements`, `totalPages`, and the current page metadata. Query parameters include `page` (zero-based), `size` (maximum 100), `sort` (for example `title,asc`), `search` (title or author), and `status`.
 
@@ -292,7 +302,7 @@ curl -X PUT http://localhost:8081/api/books/1 \
 curl -X DELETE http://localhost:8081/api/books/1
 ```
 
-Successful deletion returns `Book deleted successfully.`
+Successful deletion returns HTTP `204 No Content`.
 
 ### Issue a book
 
@@ -300,7 +310,7 @@ Successful deletion returns `Book deleted successfully.`
 curl -X PUT "http://localhost:8081/api/books/issue/1?borrowerName=Jyothi"
 ```
 
-The service sets `status=Issued`, stores the borrower, sets `issueDate` to today, sets `dueDate` to today + 14 days, and clears `returnDate`. An already issued book is rejected. Checkout also creates a member record and loan history entry.
+The compatibility route sets `status=Issued`, stores the borrower, sets `issueDate` to today, sets `dueDate` to today + 14 days, and clears `returnDate`. It also records a member and loan. The preferred API uses `POST /api/loans` with `{"bookId":1,"memberId":1}`. An unavailable book returns HTTP `409 Conflict`.
 
 ### Return a book
 
@@ -308,7 +318,19 @@ The service sets `status=Issued`, stores the borrower, sets `issueDate` to today
 curl -X PUT http://localhost:8081/api/books/return/1
 ```
 
-The service sets `status=Available` and `returnDate` to today.
+The compatibility route sets `status=Available` and `returnDate` to today. The preferred API returns a specific loan through `PUT /api/loans/{loanId}/return`; returning an already returned loan gives `409 Conflict`.
+
+### Members
+
+Register a member with `POST /api/members`:
+
+```bash
+curl -X POST http://localhost:8081/api/members \
+  -H "Content-Type: application/json" \
+  -d '{"fullName":"Jordan Davis","email":"jordan@example.com","phone":"555-0100"}'
+```
+
+`GET /api/members` accepts `search`, `page`, `size`, and Spring `sort` parameters.
 
 ## Frontend Modules
 
@@ -382,7 +404,9 @@ Deploy with Docker Compose
 Health Check
 ```
 
-The health check uses `curl` against `http://host.docker.internal:8081/actuator/health` and `http://host.docker.internal/` from the Jenkins environment and prints Compose status/container logs when a check fails.
+The health check uses `curl` against `http://host.docker.internal:8081/actuator/health` and `http://host.docker.internal/` from the Jenkins environment and prints Compose status/container logs when a check fails. The pipeline checks out the SCM revision that triggered it, so branch builds run the matching commit.
+
+Configure `DB_USERNAME`, `DB_PASSWORD`, and `DB_ROOT_PASSWORD` through Jenkins credentials/environment before deployment; `.env` is intentionally not committed.
 
 The custom `jenkins/Dockerfile` starts from `jenkins/jenkins:lts-jdk17` and installs Docker CLI, Maven, curl, and Docker Compose v5.4.0. For the Dockerized Jenkins setup to control the host Docker daemon, the Jenkins container is run with `/var/run/docker.sock` mounted. The local setup used by this project runs Jenkins as a Docker container.
 
@@ -431,17 +455,15 @@ This can occur when Jenkins' cached Pipeline SCM workspace/script state is corru
 
 ## Security and Production Notes
 
-This is primarily a learning/demo project. Before production use:
+This is primarily a learning/demo project. Credentials are supplied through environment variables, schema changes are managed by Flyway, and CORS is restricted to local development origins. Before production use:
 
-- Move database credentials to environment variables/secrets management.
 - Do not use the MySQL `root` account for the application.
-- Restrict CORS. The controller currently allows `*`, while `WebConfig` also contains development origins.
-- Add authentication and authorization, such as Spring Security and librarian/admin/user roles.
+- Configure CORS for the deployed frontend origin in `WebConfig`.
+- Add authentication and authorization, such as Spring Security and librarian/admin/member roles.
 - Standardize API error responses.
-- Prefer Flyway/Liquibase over `ddl-auto=update` for controlled schema migrations.
 - Add stronger validation and business rules.
 - Treat a mounted Docker socket in Jenkins as a high-privilege capability.
-- Add integration tests and production monitoring.
+- Add integration tests, audit logging, and production monitoring.
 
 ## Development Workflow
 
@@ -458,15 +480,13 @@ git push origin feature/your-feature
 ## Future Improvements
 
 - Authentication and role-based authorization
-- User/Borrower entities
-- ISBN and categories
-- Advanced filtering/sorting
-- Server-side pagination
-- Overdue detection and fines
-- Borrowing history
+- Member profile editing and deactivation
+- ISBN lookup, barcode scanning, and categories
+- Automated overdue fines and due-date reminders
+- Reservation and waitlist workflows
+- Live circulation analytics (replace the illustrative dashboard chart)
+- Audit trail for staff actions
 - Integration tests and Testcontainers
-- Flyway/Liquibase migrations
-- Environment-based secrets
 - Structured logging/monitoring
 - CI quality gates and versioned Docker images
 
@@ -480,7 +500,7 @@ B.Tech Computer Science & Engineering, Lovely Professional University.
 
 ## Additional Documentation
 
-The repository also includes `intern PROJECT REPORT.docx` and project screenshots under `screenshots/`.
+The repository also includes `intern PROJECT REPORT.docx` and Docker/Jenkins screenshots under `screenshots/`.
 
 ## License
 
