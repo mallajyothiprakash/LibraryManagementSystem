@@ -13,6 +13,9 @@ public class Book {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private int id;
 
+    @Version
+    private long version;
+
     @NotBlank(message = "Title cannot be empty")
     private String title;
 
@@ -51,6 +54,10 @@ public class Book {
 
     public void setId(int id) {
         this.id = id;
+    }
+
+    public long getVersion() {
+        return version;
     }
 
     public String getTitle() {

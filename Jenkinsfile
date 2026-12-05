@@ -76,7 +76,7 @@ pipeline {
                     do
                         echo "Backend health check attempt $i/10..."
 
-                        if curl -f http://host.docker.internal:8081/books
+                        if curl -f http://host.docker.internal:8081/actuator/health
                         then
                             backend_ready=true
                             echo "Backend is healthy!"

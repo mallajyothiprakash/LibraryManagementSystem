@@ -3,3 +3,7 @@ target/
 *.class
 .vscode/
 .github/modernize/
+.env
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo

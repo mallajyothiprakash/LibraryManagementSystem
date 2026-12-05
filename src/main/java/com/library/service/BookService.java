@@ -1,12 +1,18 @@
 package com.library.service;
 
+import com.library.dto.BookRequestDTO;
+import com.library.dto.BookResponseDTO;
 import com.library.entity.Book;
+import com.library.exception.BookConflictException;
 import com.library.exception.BookNotFoundException;
 import com.library.repository.BookRepository;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
 
 @Service
 public class BookService {
@@ -17,91 +23,73 @@ public class BookService {
         this.repository = repository;
     }
 
-    public List<Book> getAllBooks() {
-        return repository.findAll();
+    public Page<BookResponseDTO> getBooks(String search, String status, Pageable pageable) {
+        String normalizedSearch = search == null || search.isBlank() ? null : search.trim();
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
+        return repository.search(normalizedSearch, normalizedStatus, pageable)
+                .map(this::toResponse);
     }
 
-    public Book getBookById(int id) {
+    public BookResponseDTO getBookById(int id) {
+        return toResponse(findBook(id));
+    }
+
+    public BookResponseDTO addBook(BookRequestDTO request) {
+        if (repository.existsByTitleAndAuthor(request.getTitle(), request.getAuthor())) {
+            throw new IllegalArgumentException("Book with the same title and author already exists");
+        }
+
+        Book book = new Book(request.getTitle().trim(), request.getAuthor().trim());
+        return toResponse(repository.save(book));
+    }
+
+    public BookResponseDTO updateBook(int id, BookRequestDTO request) {
+        Book existingBook = findBook(id);
+        existingBook.setTitle(request.getTitle().trim());
+        existingBook.setAuthor(request.getAuthor().trim());
+        return toResponse(repository.save(existingBook));
+    }
+
+    public void deleteBook(int id) {
+        repository.delete(findBook(id));
+    }
+
+    @Transactional
+    public BookResponseDTO issueBook(int id, String borrowerName) {
+        Book book = findBook(id);
+        if (!"Available".equals(book.getStatus())) {
+            throw new BookConflictException("Only an available book can be issued.");
+        }
+
+        LocalDate issueDate = LocalDate.now();
+        book.setStatus("Issued");
+        book.setBorrowerName(borrowerName.trim());
+        book.setIssueDate(issueDate);
+        book.setDueDate(issueDate.plusDays(7));
+        book.setReturnDate(null);
+        return toResponse(repository.save(book));
+    }
+
+    @Transactional
+    public BookResponseDTO returnBook(int id) {
+        Book book = findBook(id);
+        if (!"Issued".equals(book.getStatus())) {
+            throw new BookConflictException("Only an issued book can be returned.");
+        }
+
+        book.setStatus("Available");
+        book.setReturnDate(LocalDate.now());
+        return toResponse(repository.save(book));
+    }
+
+    private Book findBook(int id) {
         return repository.findById(id)
                 .orElseThrow(() -> new BookNotFoundException("Book with ID " + id + " not found"));
     }
 
-    public Book addBook(Book book) {
-
-    if (repository.existsByTitleAndAuthor(
-            book.getTitle(),
-            book.getAuthor())) {
-
-        throw new IllegalArgumentException(
-                "Book with the same title and author already exists");
-    }
-
-    if (book.getStatus() == null || book.getStatus().trim().isEmpty()) {
-        book.setStatus("Available");
-    }
-
-    return repository.save(book);
-}
-
-    public Book updateBook(int id, Book updatedBook) {
-
-        Book existingBook = repository.findById(id).orElse(null);
-
-        if (existingBook != null) {
-            existingBook.setTitle(updatedBook.getTitle());
-            existingBook.setAuthor(updatedBook.getAuthor());
-            existingBook.setStatus(updatedBook.getStatus());
-
-            return repository.save(existingBook);
-        }
-
-        return null;
-    }
-
-    public boolean deleteBook(int id) {
-
-        if (repository.existsById(id)) {
-            repository.deleteById(id);
-            return true;
-        }
-
-        return false;
-    }
-
-    public Book issueBook(int id, String borrowerName) {
-
-    Book book = repository.findById(id).orElse(null);
-
-    if (book != null) {
-
-        if ("Issued".equals(book.getStatus())) {
-            throw new IllegalStateException("Book is already issued.");
-        }
-
-        book.setStatus("Issued");
-        book.setBorrowerName(borrowerName);
-        book.setIssueDate(LocalDate.now());
-        book.setDueDate(LocalDate.now().plusDays(7));
-        book.setReturnDate(null);
-
-        return repository.save(book);
-    }
-
-    return null;
-}
-
-    public Book returnBook(int id) {
-
-        Book book = repository.findById(id).orElse(null);
-
-        if (book != null) {
-
-            book.setStatus("Available");
-            book.setReturnDate(LocalDate.now());
-
-            return repository.save(book);
-        }
-
-        return null;
+    private BookResponseDTO toResponse(Book book) {
+        return new BookResponseDTO(book.getId(), book.getTitle(), book.getAuthor(),
+                book.getStatus(), book.getBorrowerName(), book.getIssueDate(),
+                book.getDueDate(), book.getReturnDate());
     }
 }
