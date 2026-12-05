@@ -1,13 +1,13 @@
 # 📚 Library Management System
 
-A full-stack Library Management System built with **Java 17, Spring Boot 3.5.4, Spring Data JPA, MySQL 8.4, HTML/CSS/JavaScript, Bootstrap 5.3.3, Docker, Docker Compose, and Jenkins**. It provides a browser UI and REST API for book CRUD, search, pagination, issuing/returning books, persistence, automated tests, containerized deployment, and CI/CD.
+A full-stack Library Management System built with **Java 17, Spring Boot 3.5.4, Spring Data JPA, MySQL 8.4, React, TypeScript, Vite, Docker Compose, and Jenkins**. It provides a responsive operations workspace for catalog management, memberships, circulation, and paginated reporting.
 
 ## Executive Summary
 
-The application uses a conventional layered Spring Boot backend behind a static Nginx frontend. MySQL stores library data. Docker Compose runs `mysql`, `library-app`, and `frontend`; Jenkins automates checkout, Maven compilation/testing/packaging, Docker image builds, deployment, and health checks.
+The application uses a React single-page frontend served by Nginx and a layered Spring Boot REST backend. MySQL stores books, members, and loan history under Flyway migrations. Docker Compose runs `mysql`, `library-app`, and `frontend`; Jenkins automates Maven compilation/testing/packaging, image builds, deployment, and health checks.
 
 ```text
-Browser → Nginx Frontend → Spring Boot REST API → Service → JPA Repository → MySQL
+Browser → React / Nginx → Spring Boot REST API → Service → JPA Repository → MySQL
                                       ↑
                               Jenkins CI/CD
 ```
@@ -16,14 +16,16 @@ Browser → Nginx Frontend → Spring Boot REST API → Service → JPA Reposito
 
 - Full book CRUD operations
 - Search by title or author
-- Client-side pagination (5 books/page)
-- Issue and return workflow
-- Seven-day due date when a book is issued
+- Server-side pagination, sorting, and filtering
+- Member directory and validated member registration
+- Relational checkout and return history
+- Fourteen-day due date for new loans
+- Optimistic locking for book updates and serialized checkout/return operations
 - Duplicate title + author protection
 - Jakarta validation for title and author
 - Centralized exception handling
-- Dashboard statistics and backend status
-- Responsive Bootstrap UI and toast notifications
+- Live dashboard metrics, circulation activity, and collection health
+- Responsive React UI with loading states, notifications, and accessible forms
 - MySQL persistence with Spring Data JPA/Hibernate
 - Dockerized backend and Nginx frontend
 - Docker Compose orchestration and MySQL health check
@@ -40,9 +42,10 @@ Browser → Nginx Frontend → Spring Boot REST API → Service → JPA Reposito
 | Persistence | Spring Data JPA / Hibernate |
 | Database | MySQL 8.4 |
 | Validation | Jakarta Bean Validation |
-| Frontend | HTML5, CSS3, JavaScript |
-| UI | Bootstrap 5.3.3 |
-| Icons | Font Awesome 6.5.2 |
+| Frontend | React 19, TypeScript, Vite 8 |
+| UI | Custom responsive design system |
+| Icons | Lucide React |
+| Client state | TanStack Query |
 | Build | Maven |
 | Tests | JUnit 5, Mockito |
 | Containers | Docker |
@@ -51,7 +54,7 @@ Browser → Nginx Frontend → Spring Boot REST API → Service → JPA Reposito
 | CI/CD | Jenkins |
 | VCS | Git / GitHub |
 
-![Java 17](https://img.shields.io/badge/Java-17-orange?logo=openjdk) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.4-brightgreen?logo=springboot) ![MySQL](https://img.shields.io/badge/MySQL-8.4-blue?logo=mysql) ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker) ![Jenkins](https://img.shields.io/badge/Jenkins-CI%2FCD-D24939?logo=jenkins) ![Bootstrap](https://img.shields.io/badge/Bootstrap-5.3.3-7952B3?logo=bootstrap)
+![Java 17](https://img.shields.io/badge/Java-17-orange?logo=openjdk) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.4-brightgreen?logo=springboot) ![MySQL](https://img.shields.io/badge/MySQL-8.4-blue?logo=mysql) ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker) ![Jenkins](https://img.shields.io/badge/Jenkins-CI%2FCD-D24939?logo=jenkins) ![React](https://img.shields.io/badge/React-TypeScript-149eca?logo=react)
 
 ## Architecture
 
@@ -60,14 +63,12 @@ Browser → Nginx Frontend → Spring Boot REST API → Service → JPA Reposito
 ```text
 LibraryManagementSystem/
 ├── frontend/
-│   ├── css/style.css
-│   ├── js/api.js
-│   ├── js/app.js
+│   ├── src/App.tsx
+│   ├── src/api.ts
+│   ├── src/styles.css
+│   ├── package.json
+│   ├── vite.config.ts
 │   ├── index.html
-│   ├── books.html
-│   ├── add-book.html
-│   ├── edit-book.html
-│   ├── about.html
 │   ├── Dockerfile
 │   ├── nginx.conf
 │   └── .dockerignore
@@ -78,13 +79,14 @@ LibraryManagementSystem/
 │   ├── main/java/com/library/
 │   │   ├── config/DataLoader.java
 │   │   ├── config/WebConfig.java
-│   │   ├── controller/BookController.java
-│   │   ├── entity/Book.java
+│   │   ├── controller/{Book,Member,Loan,Dashboard}Controller.java
+│   │   ├── entity/{Book,Member,Loan}.java
 │   │   ├── exception/BookNotFoundException.java
 │   │   ├── exception/GlobalExceptionHandler.java
 │   │   ├── repository/BookRepository.java
 │   │   ├── service/BookService.java
 │   │   └── LibraryManagementSystemApplication.java
+│   ├── main/resources/db/migration/
 │   ├── main/resources/application.properties
 │   └── test/java/com/library/service/BookServiceTest.java
 ├── Dockerfile
@@ -99,16 +101,19 @@ LibraryManagementSystem/
 
 | Component | Responsibility |
 |---|---|
-| `BookController` | HTTP/REST endpoints under `/books` |
-| `BookService` | Business rules for books, issuing and returning |
-| `BookRepository` | JPA database access |
-| `Book` | Entity mapped to `books` |
+| `BookController` | HTTP/REST endpoints under `/api/books` |
+| `BookService` | Catalog business rules and book DTO mapping |
+| `CirculationService` | Transactional checkout and return workflows |
+| `BookRepository` | Search, pagination, locking, and catalog access |
+| `Book`, `Member`, `Loan` | Relational catalog and lending model |
 | `BookNotFoundException` | Missing-book domain exception |
 | `GlobalExceptionHandler` | Maps selected exceptions to HTTP responses |
 | `DataLoader` | Seeds Clean Code and Effective Java when absent |
 | `WebConfig` | Development CORS configuration |
 
 ## Data Model
+
+The `Book`, `Member`, and `Loan` entities map to their corresponding Flyway-managed tables. A loan preserves checkout and return history while the book stores its current availability state.
 
 The `Book` entity maps to the `books` table:
 
@@ -120,7 +125,7 @@ The `Book` entity maps to the `books` table:
 | `status` | `String` | `Available` or `Issued` |
 | `borrowerName` | `String` | Current borrower |
 | `issueDate` | `LocalDate` | Issue date |
-| `dueDate` | `LocalDate` | Seven days after issue |
+| `dueDate` | `LocalDate` | Fourteen days after checkout |
 | `returnDate` | `LocalDate` | Return date |
 
 New books default to `Available`.
@@ -142,10 +147,17 @@ docker compose up --build -d
 docker compose ps
 ```
 
+Before starting Compose, create a local environment file from the template and replace the sample passwords:
+
+```bash
+cp .env.example .env
+```
+
 Open:
 
 - Frontend: `http://localhost/`
-- Backend API: `http://localhost:8081/books`
+- Backend API: `http://localhost:8081/api/books`
+- Backend health: `http://localhost:8081/actuator/health`
 - MySQL: `localhost:3306`
 
 Logs:
@@ -178,7 +190,7 @@ Create the database:
 CREATE DATABASE librarydb;
 ```
 
-The current local properties use `localhost:3306`, database `librarydb`, user `root`, and password `root123`.
+Local backend execution requires `DB_USERNAME` and `DB_PASSWORD` environment variables. For Compose, set them in the ignored `.env` file; `.env.example` shows the required names.
 
 Build/test/run:
 
@@ -190,14 +202,15 @@ mvn spring-boot:run
 
 Backend runs at `http://localhost:8081`.
 
-For the static frontend:
+For the React development server (the Vite proxy forwards `/api` to the backend on port 8081):
 
 ```bash
 cd frontend
-python3 -m http.server 5500
+npm ci
+npm run dev
 ```
 
-Open `http://localhost:5500`.
+Open `http://localhost:5173`.
 
 > Docker Compose is preferred for the complete application because it supplies the MySQL service and uses the Compose hostname `mysql` for backend-to-database communication.
 
@@ -208,9 +221,9 @@ Current Spring Boot settings include:
 ```properties
 server.port=8081
 spring.datasource.url=jdbc:mysql://localhost:3306/librarydb
-spring.datasource.username=root
-spring.datasource.password=root123
-spring.jpa.hibernate.ddl-auto=update
+spring.datasource.username=${DB_USERNAME}
+spring.datasource.password=${DB_PASSWORD}
+spring.jpa.hibernate.ddl-auto=validate
 spring.jpa.show-sql=true
 spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect
 ```
@@ -226,29 +239,31 @@ jdbc:mysql://mysql:3306/librarydb
 Base URL:
 
 ```text
-http://localhost:8081/books
+http://localhost:8081/api/books
 ```
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/books` | List all books |
-| `GET` | `/books/{id}` | Get one book |
-| `POST` | `/books` | Add a book |
-| `PUT` | `/books/{id}` | Update a book |
-| `DELETE` | `/books/{id}` | Delete a book |
-| `PUT` | `/books/issue/{id}?borrowerName={name}` | Issue a book |
-| `PUT` | `/books/return/{id}` | Return a book |
+| `GET` | `/api/books` | Search, filter, sort, and page books |
+| `GET` | `/api/books/{id}` | Get one book |
+| `POST` | `/api/books` | Add a book |
+| `PUT` | `/api/books/{id}` | Update a book |
+| `DELETE` | `/api/books/{id}` | Delete a book |
+| `PUT` | `/api/books/issue/{id}?borrowerName={name}` | Issue a book |
+| `PUT` | `/api/books/return/{id}` | Return a book |
+
+The list endpoint returns a Spring `Page` with `content`, `totalElements`, `totalPages`, and the current page metadata. Query parameters include `page` (zero-based), `size` (maximum 100), `sort` (for example `title,asc`), `search` (title or author), and `status`.
 
 ### Get all books
 
 ```bash
-curl http://localhost:8081/books
+curl 'http://localhost:8081/api/books?page=0&size=5&sort=title,asc&search=java'
 ```
 
 ### Get one book
 
 ```bash
-curl http://localhost:8081/books/1
+curl http://localhost:8081/api/books/1
 ```
 
 A missing book raises `BookNotFoundException` and is handled as HTTP `404`.
@@ -256,7 +271,7 @@ A missing book raises `BookNotFoundException` and is handled as HTTP `404`.
 ### Add a book
 
 ```bash
-curl -X POST http://localhost:8081/books \
+curl -X POST http://localhost:8081/api/books \
   -H "Content-Type: application/json" \
   -d '{"title":"Effective Java","author":"Joshua Bloch"}'
 ```
@@ -266,7 +281,7 @@ A missing status becomes `Available`. A duplicate title + author is rejected.
 ### Update a book
 
 ```bash
-curl -X PUT http://localhost:8081/books/1 \
+curl -X PUT http://localhost:8081/api/books/1 \
   -H "Content-Type: application/json" \
   -d '{"title":"Clean Code - Updated","author":"Robert C. Martin"}'
 ```
@@ -274,7 +289,7 @@ curl -X PUT http://localhost:8081/books/1 \
 ### Delete a book
 
 ```bash
-curl -X DELETE http://localhost:8081/books/1
+curl -X DELETE http://localhost:8081/api/books/1
 ```
 
 Successful deletion returns `Book deleted successfully.`
@@ -282,30 +297,26 @@ Successful deletion returns `Book deleted successfully.`
 ### Issue a book
 
 ```bash
-curl -X PUT "http://localhost:8081/books/issue/1?borrowerName=Jyothi"
+curl -X PUT "http://localhost:8081/api/books/issue/1?borrowerName=Jyothi"
 ```
 
-The service sets `status=Issued`, stores the borrower, sets `issueDate` to today, sets `dueDate` to today + 7 days, and clears `returnDate`. An already issued book is rejected.
+The service sets `status=Issued`, stores the borrower, sets `issueDate` to today, sets `dueDate` to today + 14 days, and clears `returnDate`. An already issued book is rejected. Checkout also creates a member record and loan history entry.
 
 ### Return a book
 
 ```bash
-curl -X PUT http://localhost:8081/books/return/1
+curl -X PUT http://localhost:8081/api/books/return/1
 ```
 
 The service sets `status=Available` and `returnDate` to today.
 
 ## Frontend Modules
 
-- `index.html` — dashboard, statistics, quick actions, architecture/feature overview
-- `books.html` — book table, search, pagination, view/edit/delete/issue/return
-- `add-book.html` — create-book form
-- `edit-book.html` — update-book form
-- `about.html` — project and technology information
-- `js/api.js` — API calls, rendering, search, pagination and issue/return logic
-- `js/app.js` — page-load initialization
-- `css/style.css` — application styling
-- `nginx.conf` — Nginx static-site configuration
+- `src/App.tsx` — routes, navigation, dashboards, catalog, members, and lending workflows
+- `src/api.ts` — typed API client and request error handling
+- `src/main.tsx` — React entry point and TanStack Query setup
+- `src/styles.css` — responsive interface styling
+- `nginx.conf` — static asset serving and reverse proxy for `/api`
 
 ## Testing
 
@@ -329,7 +340,7 @@ docker build -t librarymanagementsystem-library-app .
 
 ### Frontend image
 
-`frontend/Dockerfile` uses `nginx:alpine`, copies the static site to `/usr/share/nginx/html`, and exposes port `80`.
+`frontend/Dockerfile` builds the React app with Node, copies the production bundle into Nginx, and exposes port `80`.
 
 ```bash
 docker build -t librarymanagementsystem-frontend ./frontend
@@ -371,7 +382,7 @@ Deploy with Docker Compose
 Health Check
 ```
 
-The health check uses `curl` against `http://host.docker.internal:8081/books` and `http://host.docker.internal/` from the Jenkins environment and prints Compose status/container logs when a check fails.
+The health check uses `curl` against `http://host.docker.internal:8081/actuator/health` and `http://host.docker.internal/` from the Jenkins environment and prints Compose status/container logs when a check fails.
 
 The custom `jenkins/Dockerfile` starts from `jenkins/jenkins:lts-jdk17` and installs Docker CLI, Maven, curl, and Docker Compose v5.4.0. For the Dockerized Jenkins setup to control the host Docker daemon, the Jenkins container is run with `/var/run/docker.sock` mounted. The local setup used by this project runs Jenkins as a Docker container.
 
@@ -453,7 +464,6 @@ git push origin feature/your-feature
 - Server-side pagination
 - Overdue detection and fines
 - Borrowing history
-- Swagger/OpenAPI documentation
 - Integration tests and Testcontainers
 - Flyway/Liquibase migrations
 - Environment-based secrets
@@ -478,4 +488,4 @@ No explicit open-source license is currently included in the repository. Add a `
 
 ---
 
-**Project flow:** Java → Spring Boot → REST API → JPA/Hibernate → MySQL → Docker → Docker Compose → Jenkins → Nginx/Bootstrap frontend.
+**Project flow:** Java → Spring Boot → REST API → JPA/Hibernate → MySQL → Docker → Docker Compose → Jenkins → Nginx/React frontend.

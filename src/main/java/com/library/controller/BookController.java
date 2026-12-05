@@ -1,68 +1,76 @@
 package com.library.controller;
 
-import com.library.entity.Book;
+import com.library.dto.BookRequestDTO;
+import com.library.dto.BookResponseDTO;
 import com.library.service.BookService;
+import com.library.service.CirculationService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
-@CrossOrigin(origins = "*")
+@Validated
 @RestController
-@RequestMapping("/books")
+@RequestMapping("/api/books")
 public class BookController {
 
     private final BookService service;
+    private final CirculationService circulationService;
 
-    public BookController(BookService service) {
+    public BookController(BookService service, CirculationService circulationService) {
         this.service = service;
+        this.circulationService = circulationService;
     }
 
     @GetMapping
-    public List<Book> getAllBooks() {
-        return service.getAllBooks();
+    public Page<BookResponseDTO> getAllBooks(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @PageableDefault(size = 5, sort = "id") Pageable pageable) {
+        return service.getBooks(search, status, pageable);
     }
 
     @GetMapping("/{id}")
-    public Book getBookById(@PathVariable int id) {
+    public BookResponseDTO getBookById(@PathVariable int id) {
         return service.getBookById(id);
     }
 
     @PostMapping
-    public Book addBook(@Valid @RequestBody Book book) {
+    public BookResponseDTO addBook(@Valid @RequestBody BookRequestDTO book) {
         return service.addBook(book);
     }
 
     @PutMapping("/{id}")
-    public Book updateBook(
+    public BookResponseDTO updateBook(
             @PathVariable int id,
-            @Valid @RequestBody Book book) {
+            @Valid @RequestBody BookRequestDTO book) {
 
         return service.updateBook(id, book);
     }
 
     @DeleteMapping("/{id}")
-    public String deleteBook(@PathVariable int id) {
-
-        boolean deleted = service.deleteBook(id);
-
-        if (deleted) {
-            return "Book deleted successfully.";
-        }
-
-        return "Book not found.";
+    public ResponseEntity<Void> deleteBook(@PathVariable int id) {
+        service.deleteBook(id);
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/issue/{id}")
-    public Book issueBook(
+    public BookResponseDTO issueBook(
             @PathVariable int id,
-            @RequestParam String borrowerName) {
+            @RequestParam @NotBlank @Size(max = 255) String borrowerName) {
 
-        return service.issueBook(id, borrowerName);
+        circulationService.checkoutByBorrowerName(id, borrowerName);
+        return service.getBookById(id);
     }
 
     @PutMapping("/return/{id}")
-    public Book returnBook(@PathVariable int id) {
-        return service.returnBook(id);
+    public BookResponseDTO returnBook(@PathVariable int id) {
+        circulationService.returnCurrentLoan(id);
+        return service.getBookById(id);
     }
 }
